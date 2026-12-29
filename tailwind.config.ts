@@ -1,105 +1,58 @@
 import type { Config } from 'tailwindcss';
 
 /**
- * Tailwind maps semantic names onto CSS custom properties declared in
- * `globals.css`, which mirror `src/design/tokens.ts`. Editing tokens →
- * update both the CSS variables and (if you add new ones) this file.
+ * Two surfaces. "Cloth" is the table: deep blue, white cards, yellow action.
+ * "Sheet" is for studying: white paper, navy ink. Nothing else competes.
  */
 const config: Config = {
-  content: ['./src/**/*.{ts,tsx,mdx}'],
-  darkMode: 'class',
+  content: ['./src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      /** A phone on its side: put the buttons beside the table, not under it. */
+      screens: { short: { raw: '(max-height: 500px) and (orientation: landscape)' } },
       colors: {
-        bg: 'var(--bg)',
-        felt: {
-          900: 'var(--felt-900)',
-          800: 'var(--felt-800)',
-          700: 'var(--felt-700)',
-          600: 'var(--felt-600)',
-          light: 'var(--felt-light)',
-        },
-        panel: {
-          DEFAULT: 'var(--panel-base)',
-          raised: 'var(--panel-raised)',
-          border: 'var(--panel-border)',
-        },
-        ink: {
-          DEFAULT: 'var(--text-primary)',
-          secondary: 'var(--text-secondary)',
-          muted: 'var(--text-muted)',
-          inverse: 'var(--text-inverse)',
-        },
-        accent: {
-          DEFAULT: 'var(--accent-neon)',
-          neon: 'var(--accent-neon)',
-          dim: 'var(--accent-neon-dim)',
-          glow: 'var(--accent-glow)',
-          gold: 'var(--accent-gold)',
-          'gold-dim': 'var(--accent-gold-dim)',
-        },
+        cloth: { DEFAULT: '#173F86', deep: '#0F2C62', light: '#2356AE', mist: '#C3D3F1' },
+        sheet: '#F1F4F9',
+        paper: '#FFFFFF',
+        ink: { DEFAULT: '#101B30', soft: '#46536B', faint: '#64718A' },
+        rule: '#D7DEEA',
+        chip: { DEFAULT: '#FFC72E', press: '#F0B40F' },
+        back: '#B3162D',
+        move: { raise: '#1F55C4', call: '#E09A00', fold: '#E4E9F2' },
         verdict: {
-          optimal: 'var(--verdict-optimal)',
-          good: 'var(--verdict-good)',
-          questionable: 'var(--verdict-questionable)',
-          mistake: 'var(--verdict-mistake)',
-          blunder: 'var(--verdict-blunder)',
+          best: '#0A7650',
+          good: '#2C7A66',
+          inaccurate: '#8A5F00',
+          mistake: '#B5470A',
+          blunder: '#B3162D',
         },
-        equity: {
-          high: 'var(--equity-high)',
-          mid: 'var(--equity-mid)',
-          low: 'var(--equity-low)',
-          track: 'var(--equity-track)',
-        },
-        danger: 'var(--state-danger)',
-        warning: 'var(--state-warning)',
-        success: 'var(--state-success)',
-        info: 'var(--state-info)',
-      },
-      borderRadius: {
-        xs: '4px',
-        sm: '8px',
-        md: '12px',
-        lg: '16px',
-        xl: '24px',
-        pill: '999px',
-      },
-      boxShadow: {
-        soft: '0 4px 16px rgba(0,0,0,0.45)',
-        deep: '0 12px 40px rgba(0,0,0,0.55)',
-        neon: '0 0 0 1px rgba(62,242,161,0.35), 0 0 24px rgba(62,242,161,0.25)',
-        gold: '0 0 0 1px rgba(231,196,106,0.35), 0 0 20px rgba(231,196,106,0.2)',
-        card: '0 6px 18px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.06)',
       },
       fontFamily: {
-        sans: ['var(--font-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        display: ['var(--font-display)', 'var(--font-sans)', 'sans-serif'],
-        mono: ['var(--font-mono)', 'ui-monospace', 'monospace'],
+        sans: ['var(--font-text)', 'system-ui', 'sans-serif'],
+        sign: ['var(--font-sign)', 'var(--font-text)', 'system-ui', 'sans-serif'],
       },
-      fontSize: {
-        'display-lg': ['3rem', { lineHeight: '1.05', letterSpacing: '-0.02em' }],
-        'display': ['2.25rem', { lineHeight: '1.1', letterSpacing: '-0.02em' }],
-      },
-      backgroundImage: {
-        'felt-radial':
-          'radial-gradient(ellipse 120% 90% at 50% 38%, var(--felt-600) 0%, var(--felt-800) 55%, var(--felt-900) 100%)',
-        'neon-sheen':
-          'linear-gradient(120deg, transparent 30%, rgba(93,255,186,0.12) 50%, transparent 70%)',
+      boxShadow: {
+        card: '0 1px 2px rgba(6, 16, 40, 0.35), 0 4px 10px rgba(6, 16, 40, 0.18)',
+        lift: '0 10px 40px rgba(6, 16, 40, 0.28)',
       },
       keyframes: {
-        shimmer: {
-          '0%': { backgroundPosition: '-200% 0' },
-          '100%': { backgroundPosition: '200% 0' },
+        deal: {
+          from: { opacity: '0', transform: 'translateY(-14px) rotate(-4deg)' },
+          to: { opacity: '1', transform: 'none' },
         },
-        'pulse-ring': {
-          '0%': { boxShadow: '0 0 0 0 rgba(62,242,161,0.45)' },
-          '70%': { boxShadow: '0 0 0 10px rgba(62,242,161,0)' },
-          '100%': { boxShadow: '0 0 0 0 rgba(62,242,161,0)' },
+        rise: {
+          from: { opacity: '0', transform: 'translateY(6px)' },
+          to: { opacity: '1', transform: 'none' },
+        },
+        drawer: {
+          from: { transform: 'translateY(24px)', opacity: '0' },
+          to: { transform: 'none', opacity: '1' },
         },
       },
       animation: {
-        shimmer: 'shimmer 1.6s linear infinite',
-        'pulse-ring': 'pulse-ring 1.8s cubic-bezier(0.4,0,0.6,1) infinite',
+        deal: 'deal 260ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards',
+        rise: 'rise 220ms ease-out backwards',
+        drawer: 'drawer 220ms cubic-bezier(0.2, 0.8, 0.3, 1)',
       },
     },
   },

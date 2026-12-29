@@ -1,160 +1,106 @@
-# ♠ Poker Trainer
+# Poker Trainer
 
-A premium **No-Limit Texas Hold'em** training app that coaches every decision. Play 6-max cash
-against styled AI or drill curated spots, and for every action — check, bet, raise, call, fold — get
-a **verdict** (optimal → blunder), your **live win probability (equity)**, the **EV of each option**,
-and a plain-language explanation of *why*.
+A No-Limit Texas Hold'em trainer. You play five-handed against four opponents with different habits.
+After every decision you see how good it was, what each option was worth, and which hands your
+opponent was likely to have.
 
-Built with Next.js (App Router) + React + TypeScript, Tailwind, Framer Motion, and Zustand. Runs
-entirely in your browser — **no account, no backend, no API keys required.**
+Built with Next.js, React, TypeScript, Tailwind and Zustand. Everything runs in the browser: no
+account, no database, no API keys.
 
----
+## What is in it
 
-## ✨ Features
+- **Play.** Full hands with blinds, side pots and all-ins against Nit, Solid, Maniac, Caller and
+  Regular opponents. See your chance of winning before you act, or turn the numbers off.
+- **Coach.** Each decision gets a verdict (best, good, inaccurate, mistake, blunder), a plain
+  explanation, and a grid of what the opponent can hold. Ask follow-up questions.
+- **Drills.** Endless fresh spots in six categories, from opening hands to river calls.
+- **Charts.** Opening hands by position, and how to respond when someone raises first.
+- **Hands.** Step through any saved hand again, with everyone's cards face up if you like.
+- **Stats.** Accuracy by street, results, and your most expensive habits, each linked to a drill.
 
-- **Play mode** — 6-max cash vs five AI styles (Nit, TAG, LAG, Calling Station, Balanced), 100bb
-  deep. Full hand flow: blinds, betting rounds, button rotation, all-ins, and **correct side pots**.
-- **Drill mode** — a data-driven library of curated spots (opening ranges, 3-bet/defend, c-betting,
-  turn barrels, river bluff-catching, pot-odds math) with per-category progress tracking.
-- **Live equity & EV overlay** — a real-time win-% bar, pot odds, and per-action EV table while you
-  decide. Heavy simulations run in a **Web Worker** so the UI never freezes.
-- **Verdict on every move** — graded by EV loss vs the best line. Color **and** glyph coded
-  (★ ✓ ≈ ! ✕) so it's color-blind safe.
-- **Two coaches, one quality bar:**
-  - **Offline coach** (default, free, instant, private) — a deterministic explanation engine that
-    cites your actual pot odds, equity, position, board texture, and EV gap, and detects recurring
-    leaks locally.
-  - **Cloud coach** (optional, opt-in) — richer phrasing & open-ended Q&A via **DeepSeek**, proxied
-    server-side so the API key is never exposed. Falls back to the offline coach automatically.
-- **Hand history** — every hand saved locally; replay it street by street with the verdict on each
-  decision.
-- **Stats & leaks dashboard** — VPIP/PFR, accuracy by street, EV lost, win rate in bb/100, and a
-  ranked list of your top recurring leaks with trends.
-- **Range charts** — interactive 13×13 opening-range grids by position.
-- **Design & polish** — dark "felt" table with neon accents, realistic animated cards & chips,
-  fully responsive (mobile portrait → rich desktop), keyboard shortcuts, installable **PWA**,
-  optional synthesized **sound effects**, and `prefers-reduced-motion` support.
+It works on phones (upright or sideways), tablets and desktops, installs as an app, and can be
+played with the keyboard: `F` fold, `C` check or call, `R` bet or raise, `1` to `4` bet sizes, arrow
+keys to adjust, `Space` for the next hand.
 
----
+## Run it
 
-## 🚀 Run locally
-
-Requires **Node 18.18+** (Node 20+ recommended).
+Needs Node 20 or newer.
 
 ```bash
 npm install
 npm run dev
-# open http://localhost:3000
 ```
 
-That's it — the app is fully functional with **zero environment variables**. The offline coach is on
-by default.
+Then open http://localhost:3000.
 
-### Useful scripts
+| Command               | What it does                                                         |
+| --------------------- | -------------------------------------------------------------------- |
+| `npm run dev`         | Development server                                                   |
+| `npm run build`       | Production build                                                     |
+| `npm start`           | Serve the production build                                           |
+| `npm test`            | Engine, coach, saved-data and API tests                              |
+| `npm run verify:ui`   | Play hands in a real browser at seven screen sizes and check layout  |
+| `npm run typecheck`   | TypeScript                                                           |
+| `npm run lint`        | ESLint                                                               |
+| `npm run format`      | Prettier                                                             |
+| `npm run gen:preflop` | Recompute the 169×169 preflop table (about 20 seconds)               |
+| `npm run gen:icons`   | Redraw the app icons                                                 |
 
-| Script                 | What it does                                  |
-| ---------------------- | --------------------------------------------- |
-| `npm run dev`          | Start the dev server                          |
-| `npm run build`        | Production build                              |
-| `npm start`            | Serve the production build                    |
-| `npm test`             | Run the engine + stats unit tests (Vitest)    |
-| `npm run typecheck`    | Strict TypeScript check (no emit)             |
-| `npm run lint`         | ESLint                                        |
-| `npm run format`       | Prettier write                                |
-| `npm run gen:icons`    | Regenerate PWA PNG icons from the SVG logo    |
+`verify:ui` needs the app running, plus a browser from `npx playwright install chromium`.
 
----
+## Cloud coach (optional)
 
-## 🔐 Environment variables
+The offline coach is the default and is free. The cloud coach answers open questions through
+DeepSeek, using the same numbers the app shows you. To enable it, copy `.env.example` to `.env.local`
+and set the key, then pick **Cloud** in Settings.
 
-The app needs **none** to run. The only variable enables the optional Cloud coach. See
-[`.env.example`](./.env.example).
+| Variable            | Needed | Purpose                          |
+| ------------------- | ------ | -------------------------------- |
+| `DEEPSEEK_API_KEY`  | No     | Turns the cloud coach on         |
+| `DEEPSEEK_BASE_URL` | No     | A different API address          |
+| `DEEPSEEK_MODEL`    | No     | Defaults to `deepseek-flash`     |
 
-| Variable            | Required | Purpose                                                            |
-| ------------------- | -------- | ----------------------------------------------------------------- |
-| `DEEPSEEK_API_KEY`  | No       | Enables the Cloud (DeepSeek) coach. Read **server-side only**.     |
-| `DEEPSEEK_BASE_URL` | No       | Override the DeepSeek API base URL (default `https://api.deepseek.com`). |
-| `DEEPSEEK_MODEL`    | No       | Override the model (default `deepseek-chat`).                      |
+The key stays on the server. The route only answers requests from the app's own pages, limits their
+size, and allows 12 questions a minute per visitor. That limit is kept in memory per server instance,
+so treat it as a speed bump and also set a spending limit in your DeepSeek account. If the cloud coach
+does not answer, the app says so and uses the offline coach.
 
-To try the Cloud coach locally:
+## How the coach decides
 
-```bash
-cp .env.example .env.local
-# edit .env.local and set DEEPSEEK_API_KEY=sk-...
-npm run dev
-```
+1. **Ranges.** Every opponent starts with all possible hands. Each action they take narrows that down,
+   using the same rules the opponent actually plays by. The coach never sees their cards.
+2. **Value.** For each option it works out who folds, who calls and who raises, then how often you win
+   against the hands that continue. After the flop it counts every possible run-out.
+3. **Later streets.** Future betting is estimated with a small adjustment that was fitted by replaying
+   sampled hands against the same opponents.
+4. **Verdict.** The gap between your choice and the best one, compared with the size of the pot.
 
-`.env.local` is gitignored. The key is read only inside the server route handler
-(`src/app/api/coach/route.ts`) and is never sent to the browser. If the key is missing, the network
-fails, or the request errors, the app silently falls back to the offline coach.
+Before anyone has raised, standard opening charts decide which hands to play.
 
----
+**What it is not.** This is not a solver. The advice is tuned to these opponents, so it exploits their
+habits and does not aim for perfect balance. Values on the river are close to exact; on the flop, and
+with several players in the pot, they are estimates and tend to understate big hands.
 
-## 🧠 The engine: assumptions & limitations
-
-The equity and pot-odds math are **exact**; the strategy recommendation is an **honest heuristic**,
-not a real solver. Specifically:
-
-- **Hand evaluator** (`src/engine/evaluator.ts`) — a correct, fast 5–7 card evaluator producing a
-  single comparable score. Exhaustively unit-tested.
-- **Equity calculator** (`src/engine/equity.ts`) — exact enumeration when the run-out space is small,
-  Monte Carlo otherwise. Verified against known references (e.g. AA vs KK ≈ 82.6% / 17%).
-- **Pot odds & EV** (`src/engine/potodds.ts`) — exact break-even equity, EV of call/check, and a
-  simple fold-equity model for bets/raises (a teaching approximation that ignores future streets).
-- **"GTO-approximate" strategy** (`src/engine/strategy.ts`, `ranges.ts`) — **not** a CFR solver.
-  Preflop ranges are derived by percentile from the well-known **Chen formula**; postflop decisions
-  blend exact equity, pot odds, position, and board texture. It is deterministic, explainable, and
-  good enough to coach, but it is an approximation — treat it as a strong study aid, not gospel.
-- **Verdict bucketing** (`src/engine/verdict.ts`) — grades your action by EV loss in big blinds
-  against the best available action, using centralized thresholds.
-- **AI opponents** (`src/engine/bots.ts`) — use the same engine, biased by a style profile
-  (looseness, aggression, calling tendency). Believable, not theoretically perfect.
-
-**Scope:** Hold'em only for v1; the card/evaluator layer is generic enough to extend to PLO later.
-**Not gambling** — there is no real money, wagering, or chance to win anything. For study and
-entertainment.
-
-### Project structure
+## Layout of the code
 
 ```
-src/
-  engine/        Pure, framework-free poker logic + unit tests
-  coach/         Offline + Cloud coach providers, leak detection
-  server/        Server-only LLM provider (DeepSeek)
-  store/         Zustand stores (game, settings, drills)
-  workers/       Equity Web Worker
-  components/    UI primitives, table, coach, charts, brand
-  app/           Next.js App Router pages + /api/coach route
-  data/          drills.json (data-driven drill library)
-  design/        Typed design tokens
-  lib/           storage, history, stats, sound, helpers
+src/engine/      Cards, rules, opponents, ranges, analysis, drills, charts. No React.
+src/coach/       Turns an analysis into words, offline or through the cloud
+src/server/      DeepSeek client and request checks (server only)
+src/workers/     Runs the engine off the main thread
+src/store/       Settings, table, current hand, drill progress
+src/lib/         Saved hands, statistics, storage, sound
+src/components/  Table, coach panels, shared controls
+src/app/         Pages and the /api/coach route
+scripts/         Table and icon generators, browser check
 ```
 
----
+Saved data lives in this browser's local storage under `pt:`. Hands from version 1 are left alone but
+not shown, because their verdicts were calculated incorrectly.
 
-## ✅ Quality
+## Deploy
 
-- Strict TypeScript (`strict`, `noUncheckedIndexedAccess`, no `any` in the engine).
-- 68 unit tests across the evaluator, equity, pot-odds/EV, verdict, ranges, game engine
-  (incl. side pots & all-ins), and stats.
-- ESLint + Prettier configured and passing.
-- Production build verified to succeed with **zero environment variables**.
+Import the repository at [vercel.com/new](https://vercel.com/new); no settings are needed. Pushes to
+`main` then deploy automatically. The short code in the header is the live version.
 
----
-
-## 📦 Deploy to GitHub + Vercel
-
-See the step-by-step walkthrough in the assistant's final message, or:
-
-1. `git init && git add . && git commit -m "Initial commit"`
-2. Create an empty GitHub repo, then
-   `git remote add origin <url> && git branch -M main && git push -u origin main`
-3. Import the repo at [vercel.com/new](https://vercel.com/new) (Vercel auto-detects Next.js).
-4. (Optional) add `DEEPSEEK_API_KEY` under **Settings → Environment Variables**.
-5. **Deploy.** Future pushes to `main` auto-deploy.
-
----
-
-## License
-
-For personal study & entertainment. Not affiliated with any casino or gambling operator.
+For study and entertainment. No real money is involved.

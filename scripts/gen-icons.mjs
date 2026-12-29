@@ -1,37 +1,33 @@
 /**
- * Generate PWA PNG icons + OG image from an inline SVG using sharp.
- * Run with: node scripts/gen-icons.mjs
- * (Dev-only tooling; the generated PNGs are committed to /public.)
+ * Draws the app icons: a white spade on a blue chip.
+ * Run with `node scripts/gen-icons.mjs`; the results are committed in /public.
  */
+import { writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 
-const icon = (size) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="r" x1="0" y1="0" x2="512" y2="512">
-      <stop offset="0" stop-color="#5dffba"/>
-      <stop offset="0.55" stop-color="#3ef2a1"/>
-      <stop offset="1" stop-color="#e7c46a"/>
-    </linearGradient>
-    <radialGradient id="f" cx="0.5" cy="0.4" r="0.75">
-      <stop offset="0" stop-color="#16412f"/>
-      <stop offset="1" stop-color="#0a0e0c"/>
-    </radialGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="#0a0e0c"/>
-  <circle cx="256" cy="256" r="196" fill="url(#f)" stroke="url(#r)" stroke-width="22"/>
-  <path d="M256 140c48 49 96 81 96 129 0 32-24 53-53 53-15 0-29-6-37-17 2 21 10 36 24 48h-60c15-12 22-27 24-48-8 11-22 17-37 17-29 0-53-21-53-53 0-48 48-80 96-129Z" fill="#f2f6f3"/>
-</svg>`;
+const SPADE =
+  'M12 1.5c4 4.7 9.7 7.7 9.7 12.3 0 2.8-2 4.7-4.5 4.7-1.5 0-2.9-.7-3.8-1.9.2 2.2 1 3.9 2.7 5.9H7.9c1.7-2 2.5-3.7 2.7-5.9-.9 1.2-2.3 1.9-3.8 1.9-2.5 0-4.5-1.9-4.5-4.7C2.3 9.2 8 6.2 12 1.5Z';
 
-const sizes = [192, 512];
-for (const size of sizes) {
-  await sharp(Buffer.from(icon(size))).png().toFile(`public/icon-${size}.png`);
-  console.log(`wrote public/icon-${size}.png`);
-}
+/** `corner` rounds the tile; phones round it themselves, so they get 0. */
+const icon = (corner) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="${corner}" fill="#173F86"/>
+  <circle cx="256" cy="256" r="176" fill="none" stroke="#FFC72E" stroke-width="34" stroke-dasharray="69.1 69.1"/>
+  <circle cx="256" cy="256" r="138" fill="#0F2C62"/>
+  <path transform="translate(154 150) scale(8.5)" fill="#fff" d="${SPADE}"/>
+</svg>
+`;
 
-// Apple touch icon (180, opaque)
-await sharp(Buffer.from(icon(180))).png().toFile('public/apple-icon.png');
-console.log('wrote public/apple-icon.png');
+const png = (size, corner, file) =>
+  sharp(Buffer.from(icon(corner)), { density: 300 })
+    .resize(size, size)
+    .png()
+    .toFile(`public/${file}`);
 
-// favicon.ico fallback (32)
-await sharp(Buffer.from(icon(32))).png().toFile('public/favicon-32.png');
-console.log('done');
+await Promise.all([
+  writeFile('public/favicon.svg', icon(112)),
+  png(32, 112, 'favicon-32.png'),
+  png(180, 0, 'apple-icon.png'),
+  png(192, 0, 'icon-192.png'),
+  png(512, 0, 'icon-512.png'),
+]);
+console.log('Icons written to /public');

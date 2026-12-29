@@ -1,93 +1,71 @@
-/**
- * Synthesized sound effects via the Web Audio API — no audio asset files.
- *
- * Effects are short, tasteful, and fully mutable. The engine lazily creates
- * an AudioContext on first use (after a user gesture) and is a no-op on the
- * server or when muted. Honors `prefers-reduced-motion` by staying quiet
- * for ambient cues (callers gate on the sound setting).
- */
+/** Small synthesized sounds, so there are no audio files to load. */
 
-type Effect = 'deal' | 'check' | 'chip' | 'fold' | 'win' | 'lose' | 'click';
+export type Sound = 'deal' | 'check' | 'chips' | 'fold' | 'win';
 
-let ctx: AudioContext | null = null;
+let context: AudioContext | null = null;
 
 function audio(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  if (!ctx) {
-    const Ctor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return null;
-    ctx = new Ctor();
-  }
-  if (ctx.state === 'suspended') void ctx.resume();
-  return ctx;
+  if (typeof window === 'undefined' || !('AudioContext' in window)) return null;
+  context ??= new AudioContext();
+  if (context.state === 'suspended') void context.resume();
+  return context;
 }
 
 function tone(
   ac: AudioContext,
-  freq: number,
-  start: number,
-  duration: number,
-  type: OscillatorType,
-  gain: number,
+  frequency: number,
+  at: number,
+  length: number,
+  volume: number,
 ): void {
-  const osc = ac.createOscillator();
-  const g = ac.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, ac.currentTime + start);
-  g.gain.setValueAtTime(0, ac.currentTime + start);
-  g.gain.linearRampToValueAtTime(gain, ac.currentTime + start + 0.008);
-  g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + start + duration);
-  osc.connect(g).connect(ac.destination);
-  osc.start(ac.currentTime + start);
-  osc.stop(ac.currentTime + start + duration + 0.02);
+  const start = ac.currentTime + at;
+  const oscillator = ac.createOscillator();
+  const gain = ac.createGain();
+  oscillator.type = 'triangle';
+  oscillator.frequency.value = frequency;
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(volume, start + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+  oscillator.connect(gain).connect(ac.destination);
+  oscillator.start(start);
+  oscillator.stop(start + length + 0.02);
 }
 
-function noise(ac: AudioContext, start: number, duration: number, gain: number): void {
-  const bufferSize = Math.floor(ac.sampleRate * duration);
-  const buffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
+function brush(ac: AudioContext, at: number, length: number, volume: number, cutoff: number): void {
+  const samples = Math.floor(ac.sampleRate * length);
+  const buffer = ac.createBuffer(1, samples, ac.sampleRate);
   const data = buffer.getChannelData(0);
-  for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
-  const src = ac.createBufferSource();
-  src.buffer = buffer;
-  const g = ac.createGain();
-  g.gain.value = gain;
+  for (let i = 0; i < samples; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / samples) ** 2;
+  const source = ac.createBufferSource();
   const filter = ac.createBiquadFilter();
-  filter.type = 'highpass';
-  filter.frequency.value = 1200;
-  src.connect(filter).connect(g).connect(ac.destination);
-  src.start(ac.currentTime + start);
+  const gain = ac.createGain();
+  source.buffer = buffer;
+  filter.type = 'bandpass';
+  filter.frequency.value = cutoff;
+  gain.gain.value = volume;
+  source.connect(filter).connect(gain).connect(ac.destination);
+  source.start(ac.currentTime + at);
 }
 
-export function playSound(effect: Effect): void {
+export function play(sound: Sound): void {
   const ac = audio();
   if (!ac) return;
-  switch (effect) {
+  switch (sound) {
     case 'deal':
-      noise(ac, 0, 0.08, 0.12);
+      brush(ac, 0, 0.07, 0.35, 2600);
+      brush(ac, 0.09, 0.07, 0.35, 2900);
       break;
     case 'check':
-      tone(ac, 220, 0, 0.09, 'sine', 0.08);
+      brush(ac, 0, 0.03, 0.5, 320);
+      brush(ac, 0.09, 0.03, 0.5, 320);
       break;
-    case 'chip':
-      noise(ac, 0, 0.05, 0.1);
-      tone(ac, 880, 0.01, 0.06, 'triangle', 0.05);
+    case 'chips':
+      [0, 0.035, 0.08].forEach((at, i) => tone(ac, 2100 + i * 240, at, 0.05, 0.05));
       break;
     case 'fold':
-      tone(ac, 180, 0, 0.16, 'sawtooth', 0.05);
-      break;
-    case 'click':
-      tone(ac, 660, 0, 0.05, 'square', 0.03);
+      brush(ac, 0, 0.12, 0.25, 1100);
       break;
     case 'win':
-      tone(ac, 523.25, 0, 0.18, 'triangle', 0.12); // C5
-      tone(ac, 659.25, 0.08, 0.18, 'triangle', 0.12); // E5
-      tone(ac, 783.99, 0.16, 0.28, 'triangle', 0.14); // G5
-      break;
-    case 'lose':
-      tone(ac, 311.13, 0, 0.22, 'sine', 0.08);
-      tone(ac, 233.08, 0.1, 0.3, 'sine', 0.08);
-      break;
+      [523, 659, 784].forEach((f, i) => tone(ac, f, i * 0.09, 0.24, 0.1));
   }
 }

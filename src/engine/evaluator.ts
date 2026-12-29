@@ -1,252 +1,235 @@
 /**
- * Hand evaluator.
+ * Exact 5–7 card hand evaluator.
  *
- * Given 5, 6, or 7 cards, finds the best 5-card poker hand and returns a
- * `HandValue` with a single comparable `score` (higher beats lower, equal
- * is a chop). The algorithm is the standard count-based approach:
- *   - tally rank and suit frequencies
- *   - detect flushes (a suit with ≥5 cards) and straights (incl. the wheel)
- *   - classify into one of the nine categories and build ordered tiebreakers
+ * Each hand reduces to four 13-bit suit masks. Duplicate ranks fall out of
+ * XOR/AND of those masks, so there are no per-rank loops or sorting. The
+ * result is one integer: a higher score is a better hand, equal scores tie.
  *
- * The `score` packs the category and up to five tiebreak ranks into one
- * integer using base-16 (ranks are ≤ 14 < 16):
- *   score = category·16⁵ + t1·16⁴ + t2·16³ + t3·16² + t4·16 + t5
- * Tiebreak arrays are always padded to 5 slots so categories compare
- * correctly regardless of how many kickers a hand uses.
- *
- * Hold'em never deals more than 7 cards to evaluate, so brute-force
- * combination scanning is unnecessary; this runs in O(n) over the cards.
+ *   score = category << 20 | five 4-bit ranks, most significant first
  */
 
-import type { Card, Rank } from './types';
-import { HandCategory } from './types';
-import { cardToIndex } from './cards';
+import { type Card, RANK_CHARS } from './cards';
 
-const SCORE_BASE = 16;
-const TIEBREAK_SLOTS = 5;
+export const Category = {
+  HighCard: 0,
+  Pair: 1,
+  TwoPair: 2,
+  Trips: 3,
+  Straight: 4,
+  Flush: 5,
+  FullHouse: 6,
+  Quads: 7,
+  StraightFlush: 8,
+} as const;
 
-function packScore(category: HandCategory, tiebreak: readonly number[]): number {
-  let score = category;
-  for (let i = 0; i < TIEBREAK_SLOTS; i++) {
-    score = score * SCORE_BASE + (tiebreak[i] ?? 0);
-  }
-  return score;
-}
+const SIZE = 1 << 13;
+const COUNT = new Uint8Array(SIZE);
+/** Index of the highest set bit. */
+const TOP = new Uint8Array(SIZE);
+/** Up to five highest ranks packed into 20 bits, left-aligned. */
+const TOP5 = new Uint32Array(SIZE);
+/** Rank of the high card of the best straight, or 0 when there is none. */
+const STRAIGHT = new Uint8Array(SIZE);
 
-/**
- * Find the high card of the best straight given a rank-presence map.
- * `present[r]` is true when rank r (2..14) is available. Returns the high
- * card rank (5 for the wheel A-2-3-4-5) or 0 if there is no straight.
- */
-function straightHigh(present: readonly boolean[]): number {
-  // Aces play low for the wheel: require A,5,4,3,2.
-  if (present[14] && present[5] && present[4] && present[3] && present[2]) {
-    // keep scanning for a higher straight first, but the wheel is the
-    // lowest possible, so only return it if nothing higher is found.
-  }
-  for (let high = 14; high >= 5; high--) {
-    if (
-      present[high] &&
-      present[high - 1] &&
-      present[high - 2] &&
-      present[high - 3] &&
-      present[high - 4]
-    ) {
-      return high;
+for (let mask = 1; mask < SIZE; mask++) {
+  COUNT[mask] = COUNT[mask >> 1]! + (mask & 1);
+  TOP[mask] = 31 - Math.clz32(mask);
+  let packed = 0;
+  let shift = 16;
+  for (let r = 12; r >= 0 && shift >= 0; r--) {
+    if (mask & (1 << r)) {
+      packed |= r << shift;
+      shift -= 4;
     }
   }
-  if (present[14] && present[5] && present[4] && present[3] && present[2]) {
-    return 5; // wheel
-  }
-  return 0;
-}
-
-/** Internal: evaluate from rank/suit arrays already extracted. */
-function evaluateRanksSuits(
-  ranks: number[],
-  suits: number[],
-): {
-  category: HandCategory;
-  tiebreak: number[];
-} {
-  // Rank frequency (index 2..14) and suit frequency (0..3).
-  const rankCount = new Array<number>(15).fill(0);
-  const suitCount = new Array<number>(4).fill(0);
-  // Per-suit rank presence, for flush + straight-flush detection.
-  const suitRanks: boolean[][] = [
-    new Array<boolean>(15).fill(false),
-    new Array<boolean>(15).fill(false),
-    new Array<boolean>(15).fill(false),
-    new Array<boolean>(15).fill(false),
-  ];
-
-  for (let i = 0; i < ranks.length; i++) {
-    const r = ranks[i]!;
-    const s = suits[i]!;
-    rankCount[r]!++;
-    suitCount[s]!++;
-    suitRanks[s]![r] = true;
-  }
-
-  // Presence map across all suits for plain straights.
-  const present = new Array<boolean>(15).fill(false);
-  for (let r = 2; r <= 14; r++) present[r] = rankCount[r]! > 0;
-
-  // Detect a flush suit (≥5 of one suit).
-  let flushSuit = -1;
-  for (let s = 0; s < 4; s++) {
-    if (suitCount[s]! >= 5) {
-      flushSuit = s;
+  TOP5[mask] = packed;
+  for (let high = 12; high >= 4; high--) {
+    const run = 0b11111 << (high - 4);
+    if ((mask & run) === run) {
+      STRAIGHT[mask] = high;
       break;
     }
   }
-
-  // Straight flush takes priority over everything.
-  if (flushSuit >= 0) {
-    const sfHigh = straightHigh(suitRanks[flushSuit]!);
-    if (sfHigh > 0) {
-      return { category: HandCategory.StraightFlush, tiebreak: [sfHigh] };
-    }
-  }
-
-  // Group ranks by their multiplicity (descending count, then rank).
-  const quads: number[] = [];
-  const trips: number[] = [];
-  const pairs: number[] = [];
-  const singles: number[] = [];
-  for (let r = 14; r >= 2; r--) {
-    switch (rankCount[r]) {
-      case 4:
-        quads.push(r);
-        break;
-      case 3:
-        trips.push(r);
-        break;
-      case 2:
-        pairs.push(r);
-        break;
-      case 1:
-        singles.push(r);
-        break;
-      default:
-        break;
-    }
-  }
-
-  // Four of a kind.
-  if (quads.length > 0) {
-    const quad = quads[0]!;
-    // best kicker among remaining cards
-    let kicker = 0;
-    for (let r = 14; r >= 2; r--) {
-      if (r !== quad && rankCount[r]! > 0) {
-        kicker = r;
-        break;
-      }
-    }
-    return { category: HandCategory.FourOfAKind, tiebreak: [quad, kicker] };
-  }
-
-  // Full house: a trip plus a pair (or a second trip used as the pair).
-  if (trips.length > 0 && (pairs.length > 0 || trips.length > 1)) {
-    const tripRank = trips[0]!;
-    const pairRank = trips.length > 1 ? trips[1]! : pairs[0]!;
-    return { category: HandCategory.FullHouse, tiebreak: [tripRank, pairRank] };
-  }
-
-  // Flush (no straight flush): top 5 ranks of the flush suit.
-  if (flushSuit >= 0) {
-    const flushRanks: number[] = [];
-    for (let r = 14; r >= 2 && flushRanks.length < 5; r--) {
-      if (suitRanks[flushSuit]![r]) flushRanks.push(r);
-    }
-    return { category: HandCategory.Flush, tiebreak: flushRanks };
-  }
-
-  // Straight.
-  const stHigh = straightHigh(present);
-  if (stHigh > 0) {
-    return { category: HandCategory.Straight, tiebreak: [stHigh] };
-  }
-
-  // Three of a kind.
-  if (trips.length > 0) {
-    const tripRank = trips[0]!;
-    const kickers: number[] = [];
-    for (let r = 14; r >= 2 && kickers.length < 2; r--) {
-      if (r !== tripRank && rankCount[r]! > 0) kickers.push(r);
-    }
-    return { category: HandCategory.ThreeOfAKind, tiebreak: [tripRank, ...kickers] };
-  }
-
-  // Two pair.
-  if (pairs.length >= 2) {
-    const high = pairs[0]!;
-    const low = pairs[1]!;
-    let kicker = 0;
-    for (let r = 14; r >= 2; r--) {
-      if (r !== high && r !== low && rankCount[r]! > 0) {
-        kicker = r;
-        break;
-      }
-    }
-    return { category: HandCategory.TwoPair, tiebreak: [high, low, kicker] };
-  }
-
-  // One pair.
-  if (pairs.length === 1) {
-    const pairRank = pairs[0]!;
-    const kickers: number[] = [];
-    for (let r = 14; r >= 2 && kickers.length < 3; r--) {
-      if (r !== pairRank && rankCount[r]! > 0) kickers.push(r);
-    }
-    return { category: HandCategory.Pair, tiebreak: [pairRank, ...kickers] };
-  }
-
-  // High card: top 5 ranks.
-  const high5: number[] = [];
-  for (let r = 14; r >= 2 && high5.length < 5; r--) {
-    if (rankCount[r]! > 0) high5.push(r);
-  }
-  return { category: HandCategory.HighCard, tiebreak: high5 };
+  // The wheel, A-2-3-4-5, plays as a five-high straight.
+  const WHEEL = (1 << 12) | 0b1111;
+  if (!STRAIGHT[mask] && (mask & WHEEL) === WHEEL) STRAIGHT[mask] = 3;
 }
 
-/** Evaluate 5–7 `Card`s into a comparable `HandValue`. */
-export function evaluateCards(cards: readonly Card[]): {
-  category: HandCategory;
-  score: number;
-  tiebreak: Rank[];
-} {
-  if (cards.length < 5) {
-    throw new Error(`evaluateCards needs at least 5 cards, got ${cards.length}`);
+function scoreMasks(c: number, d: number, h: number, s: number, cards: number): number {
+  const ranks = c | d | h | s;
+  const distinct = COUNT[ranks]!;
+  const dups = cards - distinct;
+
+  if (distinct >= 5) {
+    const flush =
+      COUNT[c]! >= 5 ? c : COUNT[d]! >= 5 ? d : COUNT[h]! >= 5 ? h : COUNT[s]! >= 5 ? s : 0;
+    if (flush) {
+      if (STRAIGHT[flush]) return (8 << 20) | (STRAIGHT[flush]! << 16);
+      // With at most two duplicate ranks, quads and full houses are impossible.
+      if (dups < 3) return (5 << 20) | TOP5[flush]!;
+    }
+    if (STRAIGHT[ranks] && dups < 3) return (4 << 20) | (STRAIGHT[ranks]! << 16);
   }
-  const ranks: number[] = [];
-  const suits: number[] = [];
-  for (const c of cards) {
-    ranks.push(c.rank);
-    suits.push(cardToIndex(c) % 4);
+
+  if (dups === 0) return TOP5[ranks]!;
+
+  // Ranks held an even number of times (2 or 4).
+  const even = ranks ^ (c ^ d ^ h ^ s);
+
+  if (dups === 1) {
+    return (1 << 20) | (TOP[even]! << 16) | ((TOP5[ranks ^ even]! >> 4) & 0xfff0);
   }
-  const { category, tiebreak } = evaluateRanksSuits(ranks, suits);
-  return { category, score: packScore(category, tiebreak), tiebreak: tiebreak as Rank[] };
+
+  const three = ((c & d) | (h & s)) & ((c & h) | (d & s));
+
+  if (dups === 2) {
+    if (even) {
+      const hi = TOP[even]!;
+      const lo = TOP[even ^ (1 << hi)]!;
+      return (2 << 20) | (hi << 16) | (lo << 12) | (TOP[ranks ^ even]! << 8);
+    }
+    return (3 << 20) | (TOP[three]! << 16) | ((TOP5[ranks ^ three]! >> 4) & 0xff00);
+  }
+
+  const four = c & d & h & s;
+  if (four) {
+    const q = TOP[four]!;
+    return (7 << 20) | (q << 16) | (TOP[ranks ^ (1 << q)]! << 12);
+  }
+  if (three) {
+    const t = TOP[three]!;
+    const rest = (three | even) ^ (1 << t);
+    if (rest) return (6 << 20) | (t << 16) | (TOP[rest]! << 12);
+  }
+  // Three pairs: the best two play, with the best remaining rank as kicker.
+  const hi = TOP[even]!;
+  const lo = TOP[even ^ (1 << hi)]!;
+  return (2 << 20) | (hi << 16) | (lo << 12) | (TOP[ranks ^ (1 << hi) ^ (1 << lo)]! << 8);
 }
+
+/** Score any 5, 6, or 7 distinct cards. */
+export function scoreHand(cards: readonly Card[]): number {
+  const m = [0, 0, 0, 0];
+  for (const card of cards) m[card & 3]! |= 1 << (card >> 2);
+  return scoreMasks(m[0]!, m[1]!, m[2]!, m[3]!, cards.length);
+}
+
+/** Each card's rank bit, in the mask of its own suit only: [suit][card]. */
+const SUIT_BITS = [0, 1, 2, 3].map((suit) =>
+  Uint16Array.from({ length: 52 }, (_, card) => ((card & 3) === suit ? 1 << (card >> 2) : 0)),
+) as [Uint16Array, Uint16Array, Uint16Array, Uint16Array];
 
 /**
- * Fast path for the equity simulator: evaluate 7 cards given as 0–51
- * integer indices. Returns just the comparable score (no allocations
- * beyond the small fixed arrays). Accepts any count ≥ 5.
+ * Score every two-card holding against one board, writing into `out`.
+ * Holdings that use a `dead` card (board cards included) get -1.
  */
-export function evaluateIndices(indices: readonly number[]): number {
-  const ranks: number[] = [];
-  const suits: number[] = [];
-  for (const idx of indices) {
-    ranks.push((idx >> 2) + 2); // floor(idx/4) + 2
-    suits.push(idx & 3); // idx % 4
+export function scoreAllCombos(
+  board: ArrayLike<Card>,
+  comboA: Uint8Array,
+  comboB: Uint8Array,
+  dead: Uint8Array,
+  out: Int32Array,
+): void {
+  const [bc, bd, bh, bs] = SUIT_BITS;
+  let c = 0;
+  let d = 0;
+  let h = 0;
+  let s = 0;
+  for (let i = 0; i < board.length; i++) {
+    const card = board[i]!;
+    c |= bc[card]!;
+    d |= bd[card]!;
+    h |= bh[card]!;
+    s |= bs[card]!;
   }
-  const { category, tiebreak } = evaluateRanksSuits(ranks, suits);
-  return packScore(category, tiebreak);
+  const total = board.length + 2;
+  for (let i = 0; i < comboA.length; i++) {
+    const a = comboA[i]!;
+    const b = comboB[i]!;
+    out[i] =
+      dead[a]! | dead[b]!
+        ? -1
+        : scoreMasks(
+            c | bc[a]! | bc[b]!,
+            d | bd[a]! | bd[b]!,
+            h | bh[a]! | bh[b]!,
+            s | bs[a]! | bs[b]!,
+            total,
+          );
+  }
 }
 
-/** Convenience: compare two card sets. >0 if a beats b, 0 tie, <0 b beats a. */
-export function compareHands(a: readonly Card[], b: readonly Card[]): number {
-  return evaluateCards(a).score - evaluateCards(b).score;
+export const categoryOf = (score: number): number => score >> 20;
+
+const SINGULAR = [
+  'deuce', 'three', 'four', 'five', 'six', 'seven', 'eight',
+  'nine', 'ten', 'jack', 'queen', 'king', 'ace',
+]; // prettier-ignore
+const plural = (r: number) => (r === 4 ? 'sixes' : `${SINGULAR[r]}s`);
+
+/** "two pair, aces and nines" — how a dealer would announce it. */
+export function describeScore(score: number): string {
+  const a = (score >> 16) & 15;
+  const b = (score >> 12) & 15;
+  switch (categoryOf(score)) {
+    case Category.StraightFlush:
+      return a === 12 ? 'a royal flush' : `a straight flush, ${SINGULAR[a]} high`;
+    case Category.Quads:
+      return `four ${plural(a)}`;
+    case Category.FullHouse:
+      return `a full house, ${plural(a)} full of ${plural(b)}`;
+    case Category.Flush:
+      return `a flush, ${SINGULAR[a]} high`;
+    case Category.Straight:
+      return `a straight, ${SINGULAR[a]} high`;
+    case Category.Trips:
+      return `three ${plural(a)}`;
+    case Category.TwoPair:
+      return `two pair, ${plural(a)} and ${plural(b)}`;
+    case Category.Pair:
+      return `a pair of ${plural(a)}`;
+    default:
+      return `${SINGULAR[a]} high`;
+  }
+}
+
+export const rankName = (rank: number): string => SINGULAR[rank] ?? RANK_CHARS[rank]!;
+export const rankPlural = plural;
+
+/** Ranks that would complete a straight, given a mask of ranks held. */
+function straightOuts(ranks: number): number {
+  let outs = 0;
+  for (let r = 0; r < 13; r++) if (!(ranks & (1 << r)) && STRAIGHT[ranks | (1 << r)]) outs++;
+  return outs;
+}
+
+/** What the player would say they have, draws included. */
+export function describeHolding(hole: readonly Card[], board: readonly Card[]): string {
+  const cards = [...hole, ...board];
+  const score = scoreHand(cards);
+  const category = categoryOf(score);
+  if (
+    board.length === 5 &&
+    category === categoryOf(scoreHand(board)) &&
+    category > Category.HighCard
+  ) {
+    const mine = (score >> 12) & 0xff;
+    if (mine === ((scoreHand(board) >> 12) & 0xff) && category < Category.Straight)
+      return 'only what is on the board';
+  }
+  if (category >= Category.Straight || board.length === 5) return describeScore(score);
+
+  const maskOf = (cs: readonly Card[]) => cs.reduce((m, c) => m | (1 << (c >> 2)), 0);
+  const flushDraw = hole.some((h) => cards.filter((c) => (c & 3) === (h & 3)).length === 4);
+  const outs = straightOuts(maskOf(cards));
+  // Only count a straight draw the hole cards take part in.
+  const straight = outs > straightOuts(maskOf(board)) ? outs : 0;
+  const draws = [
+    flushDraw && 'a flush draw',
+    straight >= 2 ? 'an open-ended straight draw' : straight === 1 && 'a gutshot',
+  ].filter(Boolean);
+  if (draws.length === 0) return describeScore(score);
+  return category === Category.HighCard
+    ? draws.join(' and ')
+    : `${describeScore(score)} with ${draws.join(' and ')}`;
 }

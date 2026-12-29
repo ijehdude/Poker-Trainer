@@ -1,142 +1,47 @@
 /**
- * Card utilities: deck construction, parsing/formatting, and a fast
- * integer index representation used by the equity simulator.
- *
- * Integer index: 0–51, computed as `(rank - 2) * 4 + suitIndex`.
- * This keeps hot loops in the equity calculator allocation-free.
+ * Cards are plain integers 0–51 everywhere in the engine: `rank * 4 + suit`,
+ * where rank 0 is a deuce and rank 12 is an ace. Integers keep the hot loops
+ * fast and make every spot trivially serializable to the worker and storage.
  */
 
-import type { Card, Rank, Suit } from './types';
+export type Card = number;
 
-export const SUITS: readonly Suit[] = ['c', 'd', 'h', 's'];
-export const RANKS: readonly Rank[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+export const RANK_CHARS = '23456789TJQKA';
+export const SUIT_CHARS = 'cdhs';
+export const SUIT_SYMBOLS = ['♣', '♦', '♥', '♠'] as const;
 
-const SUIT_INDEX: Record<Suit, number> = { c: 0, d: 1, h: 2, s: 3 };
+export const rankOf = (card: Card): number => card >> 2;
+export const suitOf = (card: Card): number => card & 3;
+export const makeCard = (rank: number, suit: number): Card => rank * 4 + suit;
 
-/** Rank → display token. 10 is rendered as "T". */
-const RANK_TO_CHAR: Record<Rank, string> = {
-  2: '2',
-  3: '3',
-  4: '4',
-  5: '5',
-  6: '6',
-  7: '7',
-  8: '8',
-  9: '9',
-  10: 'T',
-  11: 'J',
-  12: 'Q',
-  13: 'K',
-  14: 'A',
+export function parseCard(token: string): Card {
+  const rank = RANK_CHARS.indexOf(token[0]?.toUpperCase() ?? '');
+  const suit = SUIT_CHARS.indexOf(token[1]?.toLowerCase() ?? '');
+  if (token.length !== 2 || rank < 0 || suit < 0) throw new Error(`Not a card: "${token}"`);
+  return makeCard(rank, suit);
+}
+
+/** Parse "As Kd" or "AsKd" into cards. */
+export function parseCards(text: string): Card[] {
+  return (text.replace(/\s+/g, '').match(/.{1,2}/g) ?? []).map(parseCard);
+}
+
+export const formatCard = (card: Card): string =>
+  RANK_CHARS[rankOf(card)]! + SUIT_CHARS[suitOf(card)]!;
+
+/** "A♠" — for prose. Tens read as "10", the way people say them. */
+export const prettyCard = (card: Card): string => {
+  const rank = RANK_CHARS[rankOf(card)]!;
+  return (rank === 'T' ? '10' : rank) + SUIT_SYMBOLS[suitOf(card)]!;
 };
 
-const CHAR_TO_RANK: Record<string, Rank> = {
-  '2': 2,
-  '3': 3,
-  '4': 4,
-  '5': 5,
-  '6': 6,
-  '7': 7,
-  '8': 8,
-  '9': 9,
-  T: 10,
-  '10': 10,
-  J: 11,
-  Q: 12,
-  K: 13,
-  A: 14,
-};
+export const prettyCards = (cards: readonly Card[]): string => cards.map(prettyCard).join(' ');
 
-export const SUIT_SYMBOL: Record<Suit, string> = {
-  c: '♣',
-  d: '♦',
-  h: '♥',
-  s: '♠',
-};
-
-export const SUIT_COLOR: Record<Suit, 'red' | 'black'> = {
-  c: 'black',
-  s: 'black',
-  d: 'red',
-  h: 'red',
-};
-
-/** Build a fresh, ordered 52-card deck. */
-export function makeDeck(): Card[] {
-  const deck: Card[] = [];
-  for (const rank of RANKS) {
-    for (const suit of SUITS) {
-      deck.push({ rank, suit });
-    }
+export function shuffledDeck(rng: () => number): Card[] {
+  const deck = Array.from({ length: 52 }, (_, i) => i);
+  for (let i = 51; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [deck[i], deck[j]] = [deck[j]!, deck[i]!];
   }
   return deck;
-}
-
-/** Convert a card to its 0–51 integer index. */
-export function cardToIndex(card: Card): number {
-  return (card.rank - 2) * 4 + SUIT_INDEX[card.suit];
-}
-
-/** Convert a 0–51 integer index back to a Card. */
-export function indexToCard(index: number): Card {
-  const rank = (Math.floor(index / 4) + 2) as Rank;
-  const suit = SUITS[index % 4]!;
-  return { rank, suit };
-}
-
-/** Parse a token like "As", "Td", "9c" into a Card. Throws on bad input. */
-export function parseCard(token: string): Card {
-  const t = token.trim();
-  // suit is the last char; the rest is the rank (handles "10c")
-  const suitChar = t.slice(-1).toLowerCase() as Suit;
-  const rankPart = t.slice(0, -1).toUpperCase();
-  const rank = CHAR_TO_RANK[rankPart];
-  if (rank === undefined || !(suitChar in SUIT_INDEX)) {
-    throw new Error(`Invalid card token: "${token}"`);
-  }
-  return { rank, suit: suitChar };
-}
-
-/** Parse a space- or comma-separated list like "As Kh Qd". */
-export function parseCards(input: string): Card[] {
-  return input
-    .split(/[\s,]+/)
-    .filter(Boolean)
-    .map(parseCard);
-}
-
-/** Format a card as "As", "Td", etc. */
-export function formatCard(card: Card): string {
-  return `${RANK_TO_CHAR[card.rank]}${card.suit}`;
-}
-
-export function rankChar(rank: Rank): string {
-  return RANK_TO_CHAR[rank];
-}
-
-export function formatCards(cards: readonly Card[]): string {
-  return cards.map(formatCard).join(' ');
-}
-
-/** Stable string key for a set of cards (order-independent) — for dedupe/caching. */
-export function cardsKey(cards: readonly Card[]): string {
-  return cards
-    .map(cardToIndex)
-    .sort((a, b) => a - b)
-    .join('-');
-}
-
-export function sameCard(a: Card, b: Card): boolean {
-  return a.rank === b.rank && a.suit === b.suit;
-}
-
-/** Fisher–Yates shuffle (in place) using an injectable RNG for testability. */
-export function shuffle<T>(arr: T[], rng: () => number = Math.random): T[] {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    const tmp = arr[i]!;
-    arr[i] = arr[j]!;
-    arr[j] = tmp;
-  }
-  return arr;
 }

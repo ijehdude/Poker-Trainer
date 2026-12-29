@@ -1,4 +1,3 @@
-/** Tiny classnames joiner (no dependency). Filters falsy values. */
-export function cn(...parts: Array<string | false | null | undefined>): string {
-  return parts.filter(Boolean).join(' ');
-}
+/** Join class names, skipping anything falsy. */
+export const cn = (...parts: (string | number | false | null | undefined)[]): string =>
+  parts.filter(Boolean).join(' ');

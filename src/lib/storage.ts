@@ -1,71 +1,55 @@
-/**
- * Storage abstraction.
- *
- * All local persistence goes through this layer so the backing store can
- * be swapped (localStorage today; IndexedDB or a cloud sync later) without
- * touching callers. SSR-safe: every method no-ops gracefully when
- * `window` is unavailable.
- */
+/** Everything the app remembers lives in this browser, under one prefix. */
 
-const PREFIX = 'pt:'; // poker-trainer namespace
+import { createJSONStorage } from 'zustand/middleware';
 
-export interface KeyValueStore {
-  get<T>(key: string, fallback: T): T;
-  set<T>(key: string, value: T): void;
-  remove(key: string): void;
-  /** Raw string access — used by store-persistence middleware. */
-  getString(key: string): string | null;
-  setString(key: string, value: string): void;
-}
+const PREFIX = 'pt:';
 
-class LocalStorageStore implements KeyValueStore {
-  private available(): Storage | null {
-    try {
-      if (typeof window === 'undefined' || !window.localStorage) return null;
-      return window.localStorage;
-    } catch {
-      return null;
-    }
-  }
-
-  get<T>(key: string, fallback: T): T {
-    const raw = this.getString(key);
-    if (raw === null) return fallback;
-    try {
-      return JSON.parse(raw) as T;
-    } catch {
-      return fallback;
-    }
-  }
-
-  set<T>(key: string, value: T): void {
-    try {
-      this.setString(key, JSON.stringify(value));
-    } catch {
-      // Quota exceeded or serialization error — fail silently.
-    }
-  }
-
-  remove(key: string): void {
-    this.available()?.removeItem(PREFIX + key);
-  }
-
-  getString(key: string): string | null {
-    return this.available()?.getItem(PREFIX + key) ?? null;
-  }
-
-  setString(key: string, value: string): void {
-    this.available()?.setItem(PREFIX + key, value);
+function local(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null; // blocked by privacy settings
   }
 }
 
-export const storage: KeyValueStore = new LocalStorageStore();
+export function read<T>(key: string, fallback: T): T {
+  try {
+    const raw = local()?.getItem(PREFIX + key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
-/** Storage keys, centralized to avoid typos and collisions. */
-export const StorageKeys = {
+/** Returns false when the browser refused, usually because storage is full. */
+export function write(key: string, value: unknown): boolean {
+  try {
+    local()?.setItem(PREFIX + key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const remove = (key: string): void => local()?.removeItem(PREFIX + key);
+
+/** For zustand's persist middleware. */
+export const persisted = createJSONStorage(() => ({
+  getItem: (name) => local()?.getItem(PREFIX + name) ?? null,
+  setItem: (name, value) => {
+    try {
+      local()?.setItem(PREFIX + name, value);
+    } catch {
+      // Full or blocked: keep playing, just without saving.
+    }
+  },
+  removeItem: (name) => local()?.removeItem(PREFIX + name),
+}));
+
+export const KEYS = {
   settings: 'settings',
-  handHistory: 'hand-history',
-  stats: 'stats',
-  drillProgress: 'drill-progress',
-  session: 'session',
+  table: 'session',
+  drills: 'drill-progress',
+  /** v1 hands under "hand-history" carry the old, wrong verdicts and stay unread. */
+  hands: 'hands-v2',
 } as const;

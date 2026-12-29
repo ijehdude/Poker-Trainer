@@ -168,8 +168,15 @@
 @container felt (max-height: 390px) {
   .felt-backs,
   .felt-style,
-  .felt-word {
+  .felt-word,
+  /* No bets once a hand is over: that row makes room for a two-line result. */
+  .felt-spare {
     display: none;
+  }
+  .felt-result {
+    font-size: 1.0625rem;
+    line-height: 1.1;
+    text-wrap: balance;
   }
   .felt-plate {
     min-width: 0;

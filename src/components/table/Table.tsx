@@ -159,7 +159,7 @@ function Board({ hand }: { hand: Hand }) {
       <p
         aria-live="polite"
         data-part="pot"
-        className="text-center font-sign text-[clamp(1.15rem,3.6cqh,1.75rem)] font-bold leading-tight text-white"
+        className="felt-result text-center font-sign text-[clamp(1.15rem,3.6cqh,1.75rem)] font-bold leading-tight text-white"
       >
         {hand.done ? (
           resultLine(hand)
@@ -189,7 +189,9 @@ function Hero({ hand, seat }: { hand: Hand; seat: Seat }) {
   const won = hand.payouts.find((p) => p.seat === seat.id)?.amount;
   return (
     <div className="felt-hero flex flex-col items-center gap-1.5">
-      <Bet hand={hand} seat={seat} />
+      <div className={hand.done ? 'felt-spare' : undefined}>
+        <Bet hand={hand} seat={seat} />
+      </div>
       <div data-part="hero" className="flex items-end gap-3">
         <div className="flex gap-1.5">
           {(seat.cards ? highFirst(seat.cards) : []).map((c, i) => (

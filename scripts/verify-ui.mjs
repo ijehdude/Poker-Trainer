@@ -88,13 +88,31 @@ const results = await Promise.all(
         await press.click();
       } else {
         await check('hand over');
+        // The longest result the game can announce has to fit too.
+        const result = page.locator('[data-part=pot]');
+        const text = await result.textContent();
+        await result.evaluate((n) => {
+          n.textContent = 'Maverick wins 1000 with a full house, queens full of sevens';
+        });
+        await check('longest result');
+        await result.evaluate((n, t) => {
+          n.textContent = t;
+        }, text);
         hands++;
         await next.click();
       }
     }
+    await page.waitForTimeout(500);
+    const saved = await page.evaluate(
+      () => JSON.parse(localStorage.getItem('pt:hands-v2') ?? '[]').length,
+    );
+    if (saved < hands) problems.add(`played ${hands} hands but only ${saved} were saved`);
     await page.goto(`${BASE}/history`);
-    const saved = await page.locator('main li').count();
-    if (saved < hands - 1) problems.add(`played ${hands} hands but only ${saved} were saved`);
+    await page
+      .waitForFunction((n) => document.querySelectorAll('main li').length === n, saved, {
+        timeout: 10_000,
+      })
+      .catch(() => problems.add(`the Hands page does not list all ${saved} saved hands`));
 
     for (const path of ['', 'charts', 'stats', 'history', 'drills', 'drills?c=pot-odds']) {
       await page.goto(`${BASE}/${path}`);
